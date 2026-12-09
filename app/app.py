@@ -394,12 +394,12 @@ STYLE = """
 @keyframes ux-fill { from { --p: 0; } to { --p: var(--to-p); } }
 
 /* ---------- セクション見出し ---------- */
-.ux-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-.ux-head h3 { margin: 0; font: 700 17px/1.3 "Noto Sans JP", sans-serif; color: var(--text); }
+.ux-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 4px; }
+.ux-head h3 { margin: 0; white-space: nowrap; font: 700 17px/1.3 "Noto Sans JP", sans-serif; color: var(--text); }
 .ux-head span { font-size: 12.5px; color: var(--muted); }
 
 /* ---------- 横棒グラフ（合格率） ---------- */
-.ux-bars { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 4px; }
+.ux-bars { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 4px; container-type: inline-size; }
 .ux-row, .ux-avg-row { display: grid; grid-template-columns: minmax(110px, 180px) 1fr 74px; align-items: center; gap: 14px; }
 .ux-row { animation: ux-rise .8s var(--ease) both; animation-delay: var(--d); }
 .ux-avg-row { height: 16px; margin-bottom: -6px; }
@@ -431,6 +431,14 @@ STYLE = """
   content: attr(data-tip); position: absolute; left: 190px; top: -30px; z-index: 5;
   padding: 5px 10px; border-radius: 8px; font-size: 12px; color: var(--text); white-space: nowrap;
   background: rgba(20, 16, 13, .95); border: 1px solid var(--line); box-shadow: 0 8px 20px rgba(0, 0, 0, .4);
+}
+/* 幅が狭いとき（スマホなど）：ラベルを棒の上の行に移し、棒を横幅いっぱいに使う */
+@container (max-width: 520px) {
+  .ux-row, .ux-avg-row { grid-template-columns: 1fr 52px; column-gap: 10px; row-gap: 6px; }
+  .ux-row .ux-label { grid-column: 1 / -1; }
+  .ux-avg-row > div:first-child { display: none; }
+  .ux-row[data-tip]:hover::after { left: 0; }
+  .ux-val { font-size: 14px; }
 }
 .ux-legend-avg { margin-top: 12px; font-size: 12px; color: var(--muted); }
 .ux-legend-avg i { display: inline-block; width: 0; height: 11px; border-left: 1px dashed rgba(217, 87, 74, .7); margin-right: 7px; vertical-align: -1px; }
