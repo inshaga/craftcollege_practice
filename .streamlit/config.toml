@@ -1,0 +1,9 @@
+[theme]
+base = "dark"
+primaryColor = "#c0392b"                   # 強調色（赤）
+backgroundColor = "#171310"                # 背景（黒に近い茶）
+secondaryBackgroundColor = "#2a241f"       # 入力欄などの面
+textColor = "#ece5de"
+borderColor = "#3a322b"                    # 枠線
+dataframeBorderColor = "#3a322b"           # 表の罫線
+dataframeHeaderBackgroundColor = "#2a241f" # 表の見出し行
