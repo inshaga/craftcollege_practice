@@ -18,6 +18,8 @@
     分析は下の純粋関数に書く。画面は main() に書き、関数を呼ぶだけにする。
 """
 
+import math
+import random
 import zipfile
 from html import escape
 from pathlib import Path
@@ -553,10 +555,131 @@ STYLE = """
 [data-testid="stDownloadButton"] button:hover { transform: translateY(-2px); color: #fff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 14px 26px -10px rgba(192, 57, 43, .9); }
 
+/* ---------- 背景のニューラルネットワーク（CSS の 3D 表示だけで動かす。JavaScript は使わない） ----------
+   入れ子の役割: .ux-net（画面に固定・遠近感・全体の薄さ）> 傾き＋ゆらぎ > 回転 > ノードと結線 */
+[data-testid="stElementContainer"]:has(.ux-net) { position: absolute; width: 0; height: 0; }  /* 行の隙間を作らない */
+[data-testid="stMainBlockContainer"] { isolation: isolate; }  /* 背景を「中身の後ろ」に置くための基準 */
+.ux-net {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  perspective: 1100px; perspective-origin: 76% 20%;
+  opacity: .55;
+  -webkit-mask-image: radial-gradient(55% 60% at 76% 20%, #000 40%, transparent 100%);
+          mask-image: radial-gradient(55% 60% at 76% 20%, #000 40%, transparent 100%);
+  animation: ux-net-in 3s var(--ease) both;
+}
+.ux-net-tilt, .ux-net-spin, .ux-net-edge { transform-style: preserve-3d; }
+.ux-net-tilt { position: absolute; left: 76%; top: 20%; rotate: x -14deg; scale: .85; animation: ux-net-bob 14s ease-in-out infinite; }
+.ux-net-spin { animation: ux-net-spin 90s linear infinite; }
+/* 結線：細い面を十字に 2 枚重ね、どの角度から見ても線が消えないようにする */
+.ux-net-edge { position: absolute; left: 0; top: 0; height: 1px; transform-origin: 0 50%; }
+.ux-net-edge::before, .ux-net-edge::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(214, 200, 186, .06), rgba(214, 200, 186, .3), rgba(214, 200, 186, .06));
+}
+.ux-net-edge::after { rotate: x 90deg; }
+/* 結線の上を流れる光（左の層から右の層へ「信号が伝わる」イメージ） */
+.ux-net-edge i {
+  position: absolute; left: 0; top: -1px; width: 46px; height: 3px; border-radius: 3px;
+  background: linear-gradient(90deg, transparent, rgba(255, 240, 226, .85), transparent);
+  opacity: 0; animation: ux-net-flow 7s var(--delay) linear infinite;
+}
+.ux-net-edge.is-hot i { background: linear-gradient(90deg, transparent, rgba(217, 87, 74, .95), transparent); }
+/* ノード：回転と逆向きに回して、いつも正面を向いた「光る球」に見せる */
+.ux-net-node { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+.ux-net-node b {
+  position: absolute; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff8f0, #c9beb3 45%, rgba(156, 143, 132, .2) 72%, transparent 74%);
+  box-shadow: 0 0 14px rgba(236, 225, 214, .35);
+  animation: ux-net-face 90s linear infinite, ux-net-glow 5s var(--delay) ease-in-out infinite;
+}
+.ux-net-node.is-out b {
+  background: radial-gradient(circle at 35% 30%, #ffd9d2, var(--red-2) 45%, rgba(192, 57, 43, .2) 72%, transparent 74%);
+  box-shadow: 0 0 18px rgba(217, 87, 74, .55);
+}
+@keyframes ux-net-in   { from { opacity: 0; } }
+@keyframes ux-net-bob  { 50% { translate: 0 -18px; } }
+@keyframes ux-net-spin { from { rotate: y 0deg; }  to { rotate: y 360deg; } }
+@keyframes ux-net-face { from { rotate: y 0deg; }  to { rotate: y -360deg; } }
+@keyframes ux-net-glow { 50% { opacity: .45; } }
+@keyframes ux-net-flow {
+  0%   { opacity: 0; translate: -46px 0; }
+  4%   { opacity: 1; }
+  26%  { opacity: 1; }
+  30%  { opacity: 0; translate: var(--L) 0; }
+  100% { opacity: 0; translate: var(--L) 0; }
+}
+@media (max-width: 760px) {
+  .ux-net { perspective-origin: 50% 22%; -webkit-mask-image: none; mask-image: none; opacity: .5; }
+  .ux-net-tilt { left: 50%; top: 22%; scale: .5; }
+}
+
 /* 動きを減らす設定の人には、アニメーションを止める */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 """
+
+
+def html_neural_bg(seed: int = 7) -> str:
+    """背景に浮かべる 3D のニューラルネットワーク（装飾。データとは関係ない）。
+
+    ノードの 3D 座標と、結線を「始点から終点へ向ける角度」を Python で計算して HTML にする。
+    seed を固定しているので毎回同じ HTML になり、画面が描き直されても回転が途切れない。
+    """
+    rng = random.Random(seed)
+    layers = [4, 7, 8, 6, 2]  # 入力層 → 隠れ層 → 出力層（出力の 2 つは「合格／不合格」のイメージで赤）
+    gap = 230
+    points = []  # 層ごとの (x, y, z)
+    for li, n in enumerate(layers):
+        x = (li - (len(layers) - 1) / 2) * gap
+        radius = 34 + n * 20
+        offset = rng.uniform(0, math.tau)
+        layer = []
+        for k in range(n):
+            angle = offset + math.tau * k / n
+            layer.append((
+                x + rng.uniform(-14, 14),
+                radius * math.cos(angle) + rng.uniform(-10, 10),
+                radius * math.sin(angle) + rng.uniform(-10, 10),
+            ))
+        points.append(layer)
+
+    parts = []
+    for li in range(len(layers) - 1):
+        for a in points[li]:
+            for b in points[li + 1]:
+                if rng.random() > 0.5:  # 全部つなぐと線が多すぎるので、半分くらいにする
+                    continue
+                dx, dy, dz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+                length = math.sqrt(dx * dx + dy * dy + dz * dz)
+                yaw = math.degrees(math.atan2(-dz, dx))      # 水平方向の向き
+                pitch = math.degrees(math.asin(dy / length))  # 上下の傾き
+                pulse, hot = "", ""
+                if rng.random() < 0.45:  # 一部の線にだけ、光の粒を流す
+                    delay = li * 1.6 + rng.uniform(0, 7)
+                    pulse = f'<i style="--delay:{delay:.2f}s"></i>'
+                    hot = " is-hot" if rng.random() < 0.12 else ""
+                parts.append(
+                    f'<span class="ux-net-edge{hot}" style="width:{length:.0f}px;--L:{length:.0f}px;'
+                    f"transform:translate3d({a[0]:.0f}px,{a[1]:.0f}px,{a[2]:.0f}px) "
+                    f'rotateY({yaw:.1f}deg) rotateZ({pitch:.1f}deg)">{pulse}</span>'
+                )
+    for li, layer in enumerate(points):
+        out = " is-out" if li == len(layers) - 1 else ""
+        for x, y, z in layer:
+            size = 12 if out else rng.choice([7, 8, 9, 10])
+            parts.append(
+                f'<span class="ux-net-node{out}" style="transform:translate3d({x:.0f}px,{y:.0f}px,{z:.0f}px)">'
+                f'<b style="--s:{size}px;--delay:{rng.uniform(0, 5):.2f}s"></b></span>'
+            )
+    return (
+        '<div class="ux-net" aria-hidden="true"><div class="ux-net-tilt"><div class="ux-net-spin">'
+        + "".join(parts)
+        + "</div></div></div>"
+    )
+
+
+NEURAL_BG = html_neural_bg()  # 一度だけ作って使い回す
 
 
 def _num(value: float, digits: int = 1) -> tuple[int, str]:
@@ -769,7 +892,7 @@ def html_clicks(clicks: pd.DataFrame) -> str:
 def main():
     config = DATASETS[DATASET]
     st.set_page_config(page_title=config["title"], layout="wide")
-    st.html(STYLE)  # デザイン（CSS）をページ全体に読み込む
+    st.html(STYLE + NEURAL_BG)  # デザイン（CSS）と、背景の 3D ネットワークを読み込む
 
     # ① データを用意する（どのデータを読むかは DATASET の設定で決まる）
     df = get_data(DATASET)
